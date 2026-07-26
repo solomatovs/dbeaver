@@ -23,6 +23,7 @@ import org.jkiss.dbeaver.model.DBPDataSourceInfo;
 import org.jkiss.dbeaver.model.ai.AIConstants;
 import org.jkiss.dbeaver.model.ai.AIMessage;
 import org.jkiss.dbeaver.model.ai.AIMessageType;
+import org.jkiss.dbeaver.model.ai.registry.AISettingsManager;
 import org.jkiss.dbeaver.model.connection.DBPDriver;
 import org.jkiss.dbeaver.model.impl.jdbc.JDBCDataSource;
 import org.jkiss.dbeaver.model.impl.sql.BasicSQLDialect;
@@ -129,7 +130,12 @@ public class AIPromptUtils {
         instructions.add("Act as a database architect and SQL expert.");
         instructions.add("Use tools to ask for database schema information.");
         instructions.add("Rely only on the provided schema information, do not make assumptions.");
-        String useLanguage = DBWorkbench.getPlatform().getPreferenceStore().getString(AIConstants.AI_RESPONSE_LANGUAGE);
+        // DMP: response language may be set per user in AI settings; the preference store
+        // keeps working as a global/desktop fallback.
+        String useLanguage = AISettingsManager.getStaticSettings().getProperty(AIConstants.AI_RESPONSE_LANGUAGE);
+        if (CommonUtils.isEmpty(useLanguage)) {
+            useLanguage = DBWorkbench.getPlatform().getPreferenceStore().getString(AIConstants.AI_RESPONSE_LANGUAGE);
+        }
         if (!CommonUtils.isEmpty(useLanguage)) {
             instructions.add("Use " + useLanguage + " language in your responses.");
         } else {

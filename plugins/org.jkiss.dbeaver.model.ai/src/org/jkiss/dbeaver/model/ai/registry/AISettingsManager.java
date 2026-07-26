@@ -38,6 +38,7 @@ import java.io.IOException;
 import java.lang.reflect.Type;
 import java.util.*;
 import java.util.function.Consumer;
+import java.util.function.Supplier;
 
 public class AISettingsManager {
     private static final Log log = Log.getLog(AISettingsManager.class);
@@ -86,9 +87,18 @@ public class AISettingsManager {
         }
     }
 
+    // DMP: web applications install a per-user holder here; when set, settings are
+    // read/written through it instead of the workspace ai-configuration.json file.
+    private static volatile Supplier<AISettingsHolder> holderProvider;
+
+    public static void setSettingsHolderProvider(@Nullable Supplier<AISettingsHolder> provider) {
+        holderProvider = provider;
+    }
+
     @NotNull
     private AISettingsHolder getSettingsHolder() {
-        return AISettingsLocalHolder.INSTANCE;
+        Supplier<AISettingsHolder> provider = holderProvider;
+        return provider != null ? provider.get() : AISettingsLocalHolder.INSTANCE;
     }
 
     @NotNull
@@ -99,16 +109,7 @@ public class AISettingsManager {
     @NotNull
     private static AISettings loadSettingsFromConfig() {
         try {
-            String content = loadConfig();
-            AISettings settings;
-            if (!CommonUtils.isEmpty(content)) {
-                settings = READ_PROPS_GSON.fromJson(content, AISettings.class);
-
-                settings.finishSettingsLoading();
-            } else {
-                settings = new AISettings();
-            }
-            return settings;
+            return parseSettings(loadConfig());
         } catch (Exception e) {
             log.error("Error loading AI settings, falling back to defaults.", e);
             return new AISettings();
@@ -127,6 +128,19 @@ public class AISettingsManager {
     }
 
     public void saveSettings() {
+        Supplier<AISettingsHolder> provider = holderProvider;
+        if (provider != null) {
+            // Custom (per-user) holder owns persistence: no configuration file involved,
+            // no PERMISSION_CONFIGURATION_MANAGER check — the user saves their own settings.
+            try {
+                provider.get().saveSettings(getSettings());
+            } catch (DBException e) {
+                log.error("Error saving AI configuration", e);
+                throw new IllegalStateException("Error saving AI settings: " + e.getMessage(), e);
+            }
+            raiseChangedEvent(this);
+            return;
+        }
         try {
             if (!DBWorkbench.getPlatform().getWorkspace().hasRealmPermission(RMConstants.PERMISSION_CONFIGURATION_MANAGER)) {
                 log.warn("The user has no permission to save AI configuration");
@@ -152,6 +166,35 @@ public class AISettingsManager {
         raiseChangedEvent(this);
     }
 
+
+    /**
+     * Deserializes AI settings from a JSON string (the same format as ai-configuration.json).
+     * Empty/null content yields fresh default settings.
+     */
+    @NotNull
+    public static AISettings parseSettings(@Nullable String content) {
+        try {
+            AISettings settings;
+            if (!CommonUtils.isEmpty(content)) {
+                settings = READ_PROPS_GSON.fromJson(content, AISettings.class);
+                settings.finishSettingsLoading();
+            } else {
+                settings = new AISettings();
+            }
+            return settings;
+        } catch (Exception e) {
+            log.error("Error parsing AI settings, falling back to defaults.", e);
+            return new AISettings();
+        }
+    }
+
+    /**
+     * Serializes AI settings to a JSON string (the same format as ai-configuration.json).
+     */
+    @NotNull
+    public static String serializeSettings(@NotNull AISettings settings) {
+        return SAVE_PROPS_GSON.toJson(settings);
+    }
 
     @Nullable
     private static String loadConfig() throws DBException {
@@ -189,12 +232,21 @@ public class AISettingsManager {
         }
     }
 
-    private interface AISettingsHolder {
+    public interface AISettingsHolder {
         AISettings getSettings();
 
         void setSettings(AISettings mruSettings);
 
         void reset();
+
+        /**
+         * Persists the given settings. Only invoked for custom holders installed via
+         * {@link #setSettingsHolderProvider(Supplier)}; the default (file-based) holder
+         * never receives this call — persistence stays in {@link AISettingsManager#saveSettings()}.
+         */
+        default void saveSettings(AISettings settings) throws DBException {
+            // no-op by default
+        }
     }
 
     private static class AISettingsLocalHolder implements AISettingsHolder {

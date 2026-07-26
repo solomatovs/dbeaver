@@ -26,6 +26,7 @@ import org.jkiss.dbeaver.model.runtime.DBRRunnableWithProgress;
 import javax.security.auth.Subject;
 import java.lang.reflect.Field;
 import java.lang.reflect.InvocationTargetException;
+import java.security.PrivilegedActionException;
 import java.security.PrivilegedExceptionAction;
 import java.sql.Connection;
 import java.sql.Driver;
@@ -86,6 +87,11 @@ class JDBCConnectionOpener implements DBRRunnableWithProgress, PrivilegedExcepti
                 jdbcConnection = this.run();
             }
             connection = jdbcConnection;
+        } catch (PrivilegedActionException e) {
+            // Subject.doAs wraps a checked exception thrown by the action (e.g. the driver's
+            // SQLException) into a PrivilegedActionException. Unwrap it so the caller can report
+            // the real cause (e.g. the database's own message) rather than a generic error.
+            error = e.getException() != null ? e.getException() : e;
         } catch (Throwable e) {
             error = e;
         }

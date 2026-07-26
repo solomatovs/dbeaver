@@ -32,6 +32,7 @@ import java.io.IOException;
 import java.io.Reader;
 import java.io.StringReader;
 import java.util.*;
+import java.util.function.Supplier;
 
 /**
  * AI function registry
@@ -40,6 +41,27 @@ public class AIToolboxRegistry implements AIToolboxManager {
 
     private static final Log log = Log.getLog(AIToolboxRegistry.class);
     public static final String TOOLS_CONFIG_FILE_NAME = "ai-tools.json";
+
+    /**
+     * DMP: pluggable storage of {@link AIFunctionSettings}. Web applications install a
+     * per-user store here; when set, the registry neither reads nor writes ai-tools.json
+     * and resolves settings through the store instead. Desktop keeps the file behavior.
+     * <p>
+     * Contract: {@link #getSettings()} must return a STABLE instance per user — callers
+     * mutate the returned object and then invoke {@code saveFunctionSettings()} separately.
+     */
+    public interface AIFunctionSettingsStore {
+        @NotNull
+        AIFunctionSettings getSettings();
+
+        void saveSettings(@NotNull AIFunctionSettings settings) throws DBException;
+    }
+
+    private static volatile Supplier<AIFunctionSettingsStore> functionSettingsProvider;
+
+    public static void setFunctionSettingsProvider(@Nullable Supplier<AIFunctionSettingsStore> provider) {
+        functionSettingsProvider = provider;
+    }
 
     private final AIToolboxInternalDescriptor internalToolbox;
     private final Map<String, AIToolboxDescriptor> externalToolboxes = new LinkedHashMap<>();
@@ -86,11 +108,26 @@ public class AIToolboxRegistry implements AIToolboxManager {
     @NotNull
     @Override
     public AIFunctionSettings getFunctionSettings() {
+        Supplier<AIFunctionSettingsStore> provider = functionSettingsProvider;
+        if (provider != null) {
+            return provider.get().getSettings();
+        }
         return functionSettings;
     }
 
     @Override
     public void saveFunctionSettings() throws DBCException {
+        Supplier<AIFunctionSettingsStore> provider = functionSettingsProvider;
+        if (provider != null) {
+            // Per-user store owns persistence: ai-tools.json is not written in this mode
+            try {
+                AIFunctionSettingsStore store = provider.get();
+                store.saveSettings(store.getSettings());
+            } catch (DBException e) {
+                throw new DBCException("Error saving AI function settings: " + e.getMessage(), e);
+            }
+            return;
+        }
         // Save function settings
         try {
             String config = JSONUtils.GSON.toJson(functionSettings);

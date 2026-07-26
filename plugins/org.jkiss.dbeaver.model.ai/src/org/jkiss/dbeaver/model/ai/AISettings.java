@@ -207,6 +207,12 @@ public class AISettings implements DBPAdaptable {
         AISettingsManager.getInstance().saveSettings();
     }
 
+    // DMP: sets the flag without persisting; used by per-user settings holders which
+    // derive the value from the server feature flag on every read.
+    public void setAiDisabledSilently(boolean aiDisabled) {
+        this.aiDisabled = aiDisabled;
+    }
+
     @Override
     public <T> T getAdapter(@NotNull Class<T> adapter) {
         return null;

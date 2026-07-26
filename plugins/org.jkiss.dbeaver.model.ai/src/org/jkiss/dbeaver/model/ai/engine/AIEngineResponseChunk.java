@@ -29,17 +29,34 @@ public final class AIEngineResponseChunk {
     private final List<String> choices;
     @Nullable
     private final AIFunctionCall functionCall;
+    // reasoning (chain-of-thought) delta, streamed in parallel with the answer; null for answer/function chunks
+    @Nullable
+    private final String reasoning;
 
     public AIEngineResponseChunk(
         @NotNull List<String> choices
     ) {
         this.choices = choices;
         this.functionCall = null;
+        this.reasoning = null;
     }
 
     public AIEngineResponseChunk(@NotNull AIFunctionCall functionCall) {
         this.choices = Collections.emptyList();
         this.functionCall = functionCall;
+        this.reasoning = null;
+    }
+
+    private AIEngineResponseChunk(@NotNull String reasoning) {
+        this.choices = Collections.emptyList();
+        this.functionCall = null;
+        this.reasoning = reasoning;
+    }
+
+    /** A reasoning (chain-of-thought) delta chunk. */
+    @NotNull
+    public static AIEngineResponseChunk ofReasoning(@NotNull String reasoning) {
+        return new AIEngineResponseChunk(reasoning);
     }
 
     @NotNull
@@ -52,10 +69,18 @@ public final class AIEngineResponseChunk {
         return functionCall;
     }
 
+    @Nullable
+    public String getReasoning() {
+        return reasoning;
+    }
+
     @Override
     public String toString() {
         if (functionCall != null) {
             return functionCall.toString();
+        }
+        if (reasoning != null) {
+            return reasoning;
         }
         return choices.toString();
     }
