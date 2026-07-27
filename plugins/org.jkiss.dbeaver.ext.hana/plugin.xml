@@ -138,6 +138,11 @@
                     <!-- Kerberos config -->
                     <parameter name="krb5.enabled" value="true"/>
                     <parameter name="krb5.loginModule" value="com.sun.security.jgss.krb5.initiate"/>
+                    <!-- ngdbc reads the ambient Subject (GSSUtils: Subject.current() + callAs),
+                         so the connection identity can be bound per connection instead of the
+                         JVM-global JAAS configuration; loginModule above stays as a fallback
+                         for desktop use without a Subject -->
+                    <parameter name="krb5.identityBinding" value="auth-subject"/>
                     <parameter name="krb5.sendUserNameToDatabase" value="false"/>
                     <parameter name="krb5.sendPasswordToDatabase" value="false"/>
                 </driver>
